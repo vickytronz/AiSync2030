@@ -1,0 +1,59 @@
+name: Daily AI & Tech Briefing
+
+# Generates a fresh AiSync2030 report on a schedule and uploads it as an
+# artifact. No credentials, no secrets, no third-party Python packages needed.
+on:
+  schedule:
+    - cron: '0 6 * * *'          # 06:00 UTC daily
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 'Collection window in hours'
+        required: false
+        default: '30'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aisync2030-daily
+  cancel-in-progress: true
+
+jobs:
+  briefing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # Informational only: some feeds rate-limit CI IP ranges. The pipeline
+      # degrades gracefully per channel, so a failure here must not stop the run.
+      - name: Probe source connectivity
+        run: python -m aisync2030 doctor
+        continue-on-error: true
+
+      - name: Generate the briefing
+        run: python -m aisync2030 run --hours "${{ inputs.hours || '30' }}" --quiet
+
+      - name: Locate the generated report
+        id: report
+        run: |
+          dir=$(find reports -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "Generated: $dir"
+          ls -lh "$dir"
+
+      - name: Upload report as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aisync2030-${{ github.run_id }}
+          path: ${{ steps.report.outputs.dir }}/
+          retention-days: 14
+          if-no-files-found: error

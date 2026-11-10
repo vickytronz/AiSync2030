@@ -1,0 +1,16 @@
+# AiSync2030 - cron examples (Asia/Shanghai)
+# Install: run `crontab -e`, paste one line below. The path below assumes you
+# cloned into $HOME/AiSync2030 — change it if your clone lives elsewhere.
+#
+# Every day at 08:00, build a report for the previous 24 hours
+0 8 * * * $HOME/AiSync2030/run_daily.sh 24
+#
+# Optional: rolling refresh every 4 hours ("near realtime" mode, 6h window)
+# 0 */4 * * * $HOME/AiSync2030/run_daily.sh 6
+#
+# Note: multiple runs on the same day overwrite that day's report folder and
+# refresh the day's snapshot in state/history.json. Across days, memory is used
+# automatically to detect continuing stories and rising entities.
+#
+# Prefer a zero-setup scheduled run? See .github/workflows/daily.yml — GitHub
+# Actions runs the agent daily and uploads the report as an artifact.

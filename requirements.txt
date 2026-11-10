@@ -1,0 +1,3 @@
+# AiSync2030 uses only the Python 3.9+ standard library. No third-party dependencies.
+# urllib / xml.etree / concurrent.futures / dataclasses / json / re / html / email.utils
+# Optional (not required to run): install markdown / weasyprint for other export formats.
