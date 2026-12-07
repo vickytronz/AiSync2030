@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Context engine — the core of AiSync2030.
+"""Context engine — the core of BOT RADAR.
 
 Not just "fetching news", but building persistent intelligence context:
   1. Normalisation and cross-source dedupe (one event covered by 10 outlets -> 1 event + 10 sources)
@@ -16,6 +16,7 @@ import math
 import os
 import re
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import timedelta
 
 from . import config as C
@@ -485,3 +486,365 @@ def build_trends(items: list[Item], memory: dict, meta: dict) -> dict:
         "avg_score": round(sum(i.score for i in items) / max(len(items), 1), 1),
         "max_score": max((i.score for i in items), default=0),
     }
+
+
+# ================================================================
+# 3D, VFX & TECH CONTEXT ENGINE
+# ================================================================
+def _compile_vfx_entities():
+    table = []
+    for canonical, aliases in C.VFX_ENTITIES.items():
+        for alias in aliases:
+            pattern = r"(?<![a-z0-9])" + re.escape(alias.lower()) + r"(?![a-z0-9])"
+            table.append((canonical, re.compile(pattern, re.I)))
+    return table
+
+
+_VFX_ENTITY_RES = _compile_vfx_entities()
+_VFX_RX_STRONG = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(sorted((re.escape(t) for t in C.VFX_CORE_STRONG), key=len, reverse=True)) + r")(?![a-z0-9])",
+    re.I,
+)
+_VFX_RX_WEAK = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(sorted((re.escape(t) for t in C.VFX_CORE_WEAK), key=len, reverse=True)) + r")(?![a-z0-9])",
+    re.I,
+)
+_VFX_BROAD_STRICT_IDS = {"cined", "provideocoalition", "nvidia_dev", "unity_blog"}
+
+
+def is_vfx_relevant(it: Item) -> bool:
+    """Relevance gate keeping 3D, VFX, Animation, Gen-Video & Compositing signal clean."""
+    title = it.title or ""
+    tlow = title.lower()
+    if not title.strip():
+        return False
+    if not C.INCLUDE_CJK_HEADLINES and _RX_CJK.search(title):
+        return False
+    if has_any(tlow, C.HARD_NOISE_PATTERNS) or has_any(tlow, C.VFX_HARD_NOISE_PATTERNS):
+        return False
+    if has_any(tlow, C.NOISE_PATTERNS) and not _VFX_RX_STRONG.search(tlow):
+        return False
+
+    if it.source_type == "arxiv":
+        blob = f"{title} {it.summary[:500]}".lower()
+        if has_any(blob, ["autonomous driving", "lidar outlier", "medical imaging", "radiology",
+                          "tumor", "clinical", "surgical", "pedestrian detection", "ego-vehicle"]):
+            return False
+        if "[cs.gr" in blob or "cs.gr," in blob or "cs.gr]" in blob:
+            return True
+        return bool(_VFX_RX_STRONG.search(blob))
+
+    if it.source_type == "rss":
+        if it.source_id in C.VFX_TRUSTED_RSS_IDS:
+            return True
+        blob = f"{title} {it.summary[:400]}".lower()
+        if _VFX_RX_STRONG.search(blob):
+            return True
+        if it.source_id in _VFX_BROAD_STRICT_IDS:
+            return False
+        weak = {m.lower() for m in _VFX_RX_WEAK.findall(tlow)}
+        return len(weak) >= 2
+
+    # Google News & Hacker News: require title-level strong match or >=2 distinct weak cues
+    if _VFX_RX_STRONG.search(tlow):
+        return True
+    weak = {m.lower() for m in _VFX_RX_WEAK.findall(tlow)}
+    return len(weak) >= 2
+
+
+def filter_vfx_relevant(items: list[Item]) -> tuple[list[Item], int]:
+    kept = [it for it in items if is_vfx_relevant(it)]
+    return kept, len(items) - len(kept)
+
+
+def extract_vfx_crossovers(global_items: list[Item]) -> list[Item]:
+    """Pull 3D/VFX/Video/Neural-Render frontier headlines from Global Tech without mutating them."""
+    out: list[Item] = []
+    for it in global_items:
+        title = it.title or ""
+        tlow = title.lower()
+        if not C.INCLUDE_CJK_HEADLINES and _RX_CJK.search(title):
+            continue
+        if has_any(tlow, C.HARD_NOISE_PATTERNS) or has_any(tlow, C.VFX_HARD_NOISE_PATTERNS):
+            continue
+        if _VFX_RX_STRONG.search(tlow):
+            clone = replace(
+                it,
+                stream="vfx3d",
+                sources=list(it.sources),
+                urls=list(it.urls),
+                categories=[],
+                category="",
+                entities=[],
+                signals=[],
+                score=0.0,
+                score_parts={},
+                prior_days=[],
+                pipeline_stage="",
+                maturity="",
+            )
+            out.append(clone)
+    return out
+
+
+def extract_vfx_entities(text: str) -> list[str]:
+    if not text:
+        return []
+    found = set()
+    for canonical, rx in _VFX_ENTITY_RES:
+        if rx.search(text):
+            found.add(canonical)
+    return sorted(found)
+
+
+def classify_vfx(text: str) -> tuple[str, list[str]]:
+    low = (text or "").lower()
+    scores = []
+    for cat in C.VFX_CATEGORIES:
+        s = sum(1 for kw in cat["kw"] if kw in low)
+        s += sum(1 for kw in cat["kw"] if len(kw) > 9 and kw in low)
+        scores.append((s, cat["id"]))
+    scores.sort(reverse=True)
+    primary = scores[0][1] if scores[0][0] > 0 else C.VFX_DEFAULT_CATEGORY
+    secondary = [cid for s, cid in scores[1:3] if s > 0]
+    return primary, [primary] + secondary
+
+
+_CAT_TO_STAGE = {
+    "geometry3d": "assets",
+    "vfx_sim": "lighting",
+    "animation": "animation",
+    "gen_media": "previs",
+    "compositing": "compositing",
+    "pipeline_dcc": "delivery_pipeline",
+}
+
+
+def assign_pipeline_stage(text: str, category: str) -> str:
+    low = (text or "").lower()
+    best_id, best_hits = "", 0
+    for st in C.VFX_PIPELINE_STAGES:
+        hits = sum(2 if len(k) > 8 else 1 for k in st["kw"] if k in low)
+        if hits > best_hits:
+            best_hits = hits
+            best_id = st["id"]
+    return best_id if best_hits > 0 else _CAT_TO_STAGE.get(category, "delivery_pipeline")
+
+
+def assign_maturity(it: Item, blob: str) -> str:
+    low = (blob or "").lower()
+    if it.source_type == "arxiv":
+        return "Research Frontier"
+    if any(k in low for k in ("arxiv", "preprint", "paper", "researchers", "prototype",
+                              "benchmark", "proof of concept", "siggraph paper")):
+        return "Research Frontier"
+    if any(k in low for k in ("early access", "beta", "preview", "experimental", "alpha",
+                              "upcoming", "roadmap", "wip", "research preview")):
+        return "DCC Beta / Early Access"
+    if any(k in low for k in ("released", "available now", "ships", "update", "v2", "v3",
+                              "v4", "v5", "plugin", "extension", "open source", "open-source",
+                              "open weights", "production", "integrates", "workflow", "adds")):
+        return "Production Ready"
+    return "DCC Beta / Early Access"
+
+
+def enrich_vfx(items: list[Item], meta: dict, memory: dict) -> list[Item]:
+    end = parse_date(meta["window_end"]) or utcnow()
+    start = parse_date(meta["window_start"]) or (end - timedelta(hours=C.VFX_DEFAULT_HOURS))
+    span = max((end - start).total_seconds(), 1)
+
+    for it in items:
+        blob = f"{it.title} {it.summary}"
+        it.entities = extract_vfx_entities(blob)
+        it.categories = classify_vfx(blob)
+        it.category = it.categories[0]
+        it.pipeline_stage = assign_pipeline_stage(blob, it.category)
+        it.maturity = assign_maturity(it, blob)
+        it.signals, sig_strength = detect_signals(it.title)
+        it.watch = has_any(blob, C.WATCH_KEYWORDS)
+        it.risk = has_any(blob, C.RISK_KEYWORDS)
+
+        dt = parse_date(it.published) if it.published else None
+        if dt:
+            age = max(0.0, min(1.0, (end - dt).total_seconds() / span))
+            recency = 1.0 - age
+        else:
+            recency = 0.35
+
+        parts = {
+            "Source authority": it.authority * C.WEIGHTS["authority"],
+            "Cross-source corroboration": min(it.source_count, 5) * C.WEIGHTS["corroboration"],
+            "Studio tools & labs": len(set(it.entities) & C.VFX_HOT_ENTITIES) * C.WEIGHTS["entity"],
+            "Event signals": min(sig_strength / 6.0, 8) * C.WEIGHTS["signal"],
+            "Freshness": recency * C.WEIGHTS["recency"],
+            "Community heat": min(1.0, math.log1p(max(it.engagement, 0)) / 6.0) * C.WEIGHTS["engagement"],
+            "Novelty": C.WEIGHTS["novelty"] if it.is_new else 0.0,
+            "Continuity": min(it.days_tracked - 1, 3) * C.WEIGHTS["continuity"],
+        }
+        raw = sum(parts.values())
+        it.score = round(100 * (1 - math.exp(-raw / 82.0)), 1)
+        it.score_parts = {k: round(v, 1) for k, v in parts.items()}
+
+        if it.source_count >= 3 and it.authority >= 0.8:
+            it.confidence = "High"
+        elif it.source_count >= 2 or it.authority >= 0.88:
+            it.confidence = "Medium-High"
+        elif it.authority >= 0.7:
+            it.confidence = "Medium"
+        else:
+            it.confidence = "Low"
+    return items
+
+
+def attach_vfx_clusters(items: list[Item]) -> dict[str, list[Item]]:
+    groups = cluster(items)
+    by_id: dict[str, list[Item]] = {}
+    for g in groups:
+        g.sort(key=lambda x: (-x.score, -x.authority))
+        cid = g[0].fp
+        votes: Counter = Counter()
+        for it in g:
+            weight = 1.0 + it.score / 50.0
+            if it.category != C.VFX_DEFAULT_CATEGORY:
+                weight *= 1.5
+            votes[it.category] += weight
+        winner = votes.most_common(1)[0][0] if votes else C.VFX_DEFAULT_CATEGORY
+        for it in g:
+            it.cluster_id = cid
+            it.cluster_size = len(g)
+            it.category = winner
+            it.categories = [winner] + [c for c in it.categories if c != winner][:2]
+        by_id[cid] = g
+    return by_id
+
+
+def build_vfx_trends(items: list[Item], memory: dict, meta: dict) -> dict:
+    cat_counter = Counter(it.category for it in items)
+    cat_channels: dict[str, Counter] = defaultdict(Counter)
+    for it in items:
+        cat_channels[it.category][it.source_type] += 1
+
+    categories = []
+    for cat in C.VFX_CATEGORIES:
+        cid = cat["id"]
+        total = cat_counter.get(cid, 0)
+        ch = cat_channels.get(cid, Counter())
+        categories.append((
+            cid,
+            cat["label"],
+            cat["color"],
+            total,
+            {
+                "rss": ch.get("rss", 0),
+                "news": ch.get("news", 0),
+                "arxiv": ch.get("arxiv", 0),
+                "hn": ch.get("hn", 0),
+            },
+        ))
+    categories.sort(key=lambda x: -x[3])
+
+    # 7-day daily signal velocity (Industry Press/News/HN vs arXiv Research)
+    end_dt = parse_date(meta.get("window_end")) or utcnow()
+    day_keys = [(end_dt - timedelta(days=offset)).strftime("%Y-%m-%d") for offset in range(6, -1, -1)]
+    ind_by_day: Counter = Counter()
+    res_by_day: Counter = Counter()
+    for it in items:
+        dt = parse_date(it.published) if it.published else None
+        if not dt:
+            continue
+        dk = dt.strftime("%Y-%m-%d")
+        if dk in day_keys:
+            if it.source_type == "arxiv":
+                res_by_day[dk] += 1
+            else:
+                ind_by_day[dk] += 1
+    daily_series = []
+    for dk in day_keys:
+        dt = parse_date(dk + "T00:00:00+00:00")
+        lbl = dt.strftime("%b %d") if dt else dk[5:]
+        daily_series.append({
+            "date": dk,
+            "label": lbl,
+            "industry": ind_by_day.get(dk, 0),
+            "research": res_by_day.get(dk, 0),
+        })
+
+    # Top entities with average importance score
+    ent_scores: dict[str, list[float]] = defaultdict(list)
+    for it in items:
+        for e in it.entities:
+            ent_scores[e].append(it.score)
+    top_entities = []
+    for ent, scs in ent_scores.items():
+        top_entities.append({
+            "entity": ent,
+            "count": len(scs),
+            "avg_score": round(sum(scs) / len(scs), 1),
+        })
+    top_entities.sort(key=lambda x: (-x["count"], -x["avg_score"], x["entity"]))
+    top_entities = top_entities[:12]
+
+    # Maturity distribution
+    mat_counts = Counter(it.maturity or "DCC Beta / Early Access" for it in items)
+    maturity_counts = {
+        "Production Ready": mat_counts.get("Production Ready", 0),
+        "DCC Beta / Early Access": mat_counts.get("DCC Beta / Early Access", 0),
+        "Research Frontier": mat_counts.get("Research Frontier", 0),
+    }
+
+    # Live hit counts for the 12 Readiness Quadrant nodes
+    radar_hits = {}
+    sorted_items = sorted(items, key=lambda x: -x.score)
+    for cap in C.VFX_RADAR_CAPABILITIES:
+        matched = []
+        kws = cap["kw"]
+        for it in sorted_items:
+            blob = f"{it.title} {it.summary[:300]}".lower()
+            if any(k in blob for k in kws):
+                matched.append(it)
+        radar_hits[cap["id"]] = {
+            "count": len(matched),
+            "top_titles": [{"title": m.title, "url": m.url, "score": m.score} for m in matched[:3]],
+        }
+
+    # Live items grouped by the 7 pipeline stages
+    stage_items = {}
+    for st in C.VFX_PIPELINE_STAGES:
+        sid = st["id"]
+        matched = [it for it in sorted_items if it.pipeline_stage == sid]
+        stage_items[sid] = [
+            {
+                "title": m.title,
+                "url": m.url,
+                "score": m.score,
+                "maturity": m.maturity,
+                "sources": m.sources[:2],
+            }
+            for m in matched[:5]
+        ]
+
+    region_counter = Counter(it.region for it in items)
+    type_counter = Counter(it.source_type for it in items)
+    watch = [it for it in items if it.watch]
+    risks = [it for it in items if it.risk]
+    new_items = [it for it in items if it.is_new]
+    tracked = [it for it in items if it.days_tracked > 1]
+
+    return {
+        "categories": categories,
+        "daily_series": daily_series,
+        "top_entities": top_entities,
+        "maturity_counts": maturity_counts,
+        "radar_hits": radar_hits,
+        "stage_items": stage_items,
+        "regions": region_counter.most_common(),
+        "channels": type_counter.most_common(),
+        "rising_entities": memory.get("rising_entities", []),
+        "watch_count": len(watch),
+        "risk_count": len(risks),
+        "new_count": len(new_items),
+        "tracked_count": len(tracked),
+        "avg_score": round(sum(i.score for i in items) / max(len(items), 1), 1),
+        "max_score": max((i.score for i in items), default=0),
+    }
+

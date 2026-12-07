@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AiSync2030 — Realtime AI & Tech Intelligence Agent."""
+"""BOT RADAR — Realtime Global Tech & 3D, VFX & Tech Intelligence Agent."""
 from .config import AGENT_NAME, AGENT_VERSION, AGENT_TAGLINE
 
 __version__ = AGENT_VERSION

@@ -6,7 +6,7 @@ import html
 import json
 import os
 
-from . import config as C
+from . import config as C, vfx_report
 
 E = lambda s: html.escape(str(s or ""), quote=True)
 
@@ -44,7 +44,7 @@ def render_markdown(a: dict) -> str:
     m, s, t = a["meta"], a["stats"], a["trends"]
     day = a.get("report_date") or a["generated_at"][:10]
     L: list[str] = []
-    L.append(f"# {C.AGENT_NAME} · AI & Tech Daily Intelligence")
+    L.append(f"# {C.AGENT_NAME} · Global Tech & 3D, VFX & Tech Intelligence")
     L.append("")
     L.append(f"> **{day}** | Collection window {_t(m['window_start'])} → {_t(m['window_end'])} "
              f"({m['hours']}h) | Generated {_t(a['generated_at'])} | v{C.AGENT_VERSION}")
@@ -355,6 +355,9 @@ def render_markdown(a: dict) -> str:
     L.append("")
     L.append("</details>")
     L.append("")
+    if a.get("vfx"):
+        L.append(vfx_report.render_vfx_markdown(a["vfx"], day))
+        L.append("")
     L.append("---")
     L.append(f"*{C.AGENT_NAME} v{C.AGENT_VERSION} · generated {_t(a['generated_at'])} · "
              f"memory state/history.json · raw data reports/{day}/raw_items.json*")
@@ -363,6 +366,16 @@ def render_markdown(a: dict) -> str:
 
 
 # =============================================================== HTML
+_RADAR_SVG = (
+    '<svg viewBox="0 0 36 36" width="24" height="24" aria-hidden="true">'
+    '<circle cx="18" cy="18" r="15" fill="none" stroke="#38bdf8" stroke-width="1.4" opacity=".45"/>'
+    '<circle cx="18" cy="18" r="9.5" fill="none" stroke="#2dd4bf" stroke-width="1.3" opacity=".65"/>'
+    '<circle cx="18" cy="18" r="3" fill="#38bdf8"/>'
+    '<path d="M18 18 L29 7" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>'
+    '<circle cx="26.5" cy="10.5" r="2" fill="#34d399"/>'
+    '</svg>'
+)
+
 _CSS = """
 :root{--bg:#0b0e17;--panel:#131828;--panel2:#181f33;--line:#262f47;--txt:#e8ecf8;--muted:#93a0bf;
 --acc:#8b6cff;--acc2:#4ea8ff;--green:#37c9a3;--amber:#ffb454;--red:#ff7a7a}
@@ -371,11 +384,75 @@ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft
 line-height:1.7;font-size:15px}
 a{color:#a9bcff;text-decoration:none}a:hover{text-decoration:underline}
 .wrap{max-width:1180px;margin:0 auto;padding:0 22px 80px}
+/* ---- BOT RADAR top bar & views ---- */
+#radar-nav{position:sticky;top:0;z-index:100;background:rgba(11,14,22,.92);
+backdrop-filter:blur(12px);border-bottom:1px solid #222b3d}
+.rn-in{max-width:1180px;margin:0 auto;padding:10px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.rn-brand{display:flex;align-items:center;gap:10px;background:transparent;border:0;color:#f8fafc;
+font:inherit;font-weight:800;font-size:15px;letter-spacing:.4px;cursor:pointer;padding:2px 4px}
+.rn-mark{width:34px;height:34px;border-radius:10px;background:#101827;border:1px solid #26354d;
+display:grid;place-items:center}
+.rn-ver{font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px;background:#132a36;
+color:#7dd3fc;border:1px solid #244d63}
+.rn-tabs{display:flex;gap:6px;background:#111622;border:1px solid #222b3d;border-radius:11px;padding:4px}
+.rn-tab{background:transparent;border:0;color:#94a3b8;font:inherit;font-size:13px;font-weight:650;
+padding:6px 14px;border-radius:8px;cursor:pointer;transition:.18s;white-space:nowrap}
+.rn-tab:hover{color:#f1f5f9;background:#1a2234}
+.rn-tab.active{background:#182438;color:#f8fafc;box-shadow:inset 0 0 0 1px #324666}
+.rn-tab[data-view="vfx"].active{background:#0f2b33;color:#99f6e4;box-shadow:inset 0 0 0 1px #23616e}
+#radar-live-anchor{margin-left:auto;display:flex;align-items:center;gap:8px;min-height:30px}
+.rn-static-meta{font-size:12px;color:#8b9ab8;background:#111622;border:1px solid #222b3d;
+border-radius:20px;padding:4px 12px}
+.radar-view{display:none}.radar-view.active{display:block}
+/* ---- Opening 2-section Hub ---- */
+.hub-wrap{max-width:1180px;margin:0 auto;padding:44px 22px 72px}
+.hub-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:28px}
+.hub-kicker{font-size:11.5px;text-transform:uppercase;letter-spacing:1.5px;color:#7dd3fc;font-weight:700;margin-bottom:6px}
+.hub-title{margin:0;font-size:clamp(28px,3.8vw,40px);line-height:1.15;letter-spacing:-.5px;color:#f8fafc}
+.hub-sub{margin:8px 0 0;color:#94a3b8;font-size:15px;max-width:660px}
+.hub-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:900px){.hub-grid{grid-template-columns:1fr}}
+.portal-card{display:flex;flex-direction:column;background:linear-gradient(165deg,#131927 0%,#0f1420 100%);
+border:1px solid #263147;border-radius:18px;padding:26px 26px 24px;transition:transform .2s,border-color .2s,box-shadow .2s;
+position:relative;overflow:hidden}
+.portal-card:hover{transform:translateY(-3px);border-color:#3b4d6e;box-shadow:0 22px 50px #0007}
+.portal-card.vfx{background:linear-gradient(165deg,#101923 0%,#0c121a 100%);border-color:#233745}
+.portal-card.vfx:hover{border-color:#2dd4bf88}
+.pc-eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.3px;font-weight:700;color:#a5b4fc;margin-bottom:8px}
+.portal-card.vfx .pc-eyebrow{color:#5eead4}
+.portal-card h2{margin:0 0 10px;padding:0;border:0;font-size:25px;color:#f8fafc;letter-spacing:-.3px}
+.pc-desc{margin:0 0 18px;color:#9fb0cc;font-size:14px;line-height:1.6}
+.pc-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px}
+@media(max-width:520px){.pc-stats{grid-template-columns:repeat(2,1fr)}}
+.pc-stat{background:#0b101b;border:1px solid #1f293d;border-radius:10px;padding:10px 11px}
+.pc-stat b{display:block;font-size:20px;line-height:1.15;color:#fff}
+.pc-stat span{font-size:11px;color:#8494b2}
+.pc-lead{background:#0b101b;border:1px solid #1f293d;border-radius:11px;padding:12px 14px;margin-bottom:16px}
+.pc-lead-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:#7c8db0;font-weight:700;margin-bottom:4px}
+.pc-lead-txt{font-size:13.5px;font-weight:600;color:#e2e8f0;line-height:1.45}
+.pc-bars{display:flex;flex-direction:column;gap:7px;margin-bottom:20px}
+.pc-bar-row{display:flex;align-items:center;gap:10px;font-size:12px;color:#b8c7e0}
+.pc-bar-row span:first-child{width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-bar-track{flex:1;height:6px;background:#1b2436;border-radius:6px;overflow:hidden}
+.pc-bar-track i{display:block;height:100%;border-radius:6px}
+.pc-cta{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;
+padding:12px 18px;border-radius:11px;border:1px solid #3c4d78;background:#1c2540;color:#eef2ff;
+font:inherit;font-size:14.5px;font-weight:700;cursor:pointer;transition:.18s}
+.pc-cta:hover{background:#273459;border-color:#6378b5}
+.portal-card.vfx .pc-cta{background:#11333b;border-color:#266d78;color:#ccfbf1}
+.portal-card.vfx .pc-cta:hover{background:#164550;border-color:#2dd4bf}
+.hub-jumps{margin-top:22px;background:#111622;border:1px solid #222b3d;border-radius:14px;
+padding:14px 18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hub-jumps span{font-size:11.5px;text-transform:uppercase;letter-spacing:.9px;color:#7d8dab;font-weight:700;margin-right:4px}
+.hub-jbtn{background:#161e2e;border:1px solid #26334a;color:#cbd5e1;border-radius:8px;padding:6px 12px;
+font:inherit;font-size:12.5px;cursor:pointer;transition:.16s}
+.hub-jbtn:hover{border-color:#38bdf8;color:#fff}
+/* ---- Global Tech original layout ---- */
 header{background:linear-gradient(135deg,#141a33 0%,#0b0e17 60%,#1a1330 100%);
 border-bottom:1px solid var(--line);padding:38px 0 30px;margin-bottom:26px}
 .brand{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.logo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,var(--acc),var(--acc2));
-display:grid;place-items:center;font-weight:800;font-size:20px;color:#fff;box-shadow:0 8px 28px #8b6cff44}
+.logo{width:46px;height:46px;border-radius:13px;background:#101827;border:1px solid #2a3958;
+display:grid;place-items:center;font-weight:800;font-size:20px;color:#fff}
 h1{font-size:27px;margin:0;letter-spacing:.3px}.tag{color:var(--muted);font-size:13px;margin-top:4px}
 .meta{color:var(--muted);font-size:13px;margin-top:16px;display:flex;gap:20px;flex-wrap:wrap}
 h2{font-size:20px;margin:38px 0 16px;padding-left:12px;border-left:4px solid var(--acc)}
@@ -450,41 +527,102 @@ padding-top:10px;border-top:1px solid #222b45;font-size:11.5px;color:var(--muted
 .sbar .sb-track{flex:1;height:6px;background:#222c48;border-radius:5px;overflow:hidden}
 .sbar .sb-fill{height:100%;background:var(--fc,#8b6cff);border-radius:5px}
 .sbar b{color:#dbe4ff;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
-"""
+""" + vfx_report.VFX_CSS
 
 _JS = """
 (function(){
+  var views = {
+    home: document.getElementById('view-home'),
+    global: document.getElementById('view-global'),
+    vfx: document.getElementById('view-vfx')
+  };
+  function setView(name, pushHash){
+    if(!views[name]) name = 'home';
+    Object.keys(views).forEach(function(k){
+      if(views[k]) views[k].classList.toggle('active', k === name);
+    });
+    document.querySelectorAll('.rn-tab').forEach(function(b){
+      b.classList.toggle('active', b.getAttribute('data-view') === name);
+    });
+    if(pushHash){
+      try{ history.replaceState(null, '', '#' + name); }catch(e){ location.hash = name; }
+      window.scrollTo({top: 0, behavior: 'instant'});
+    }
+  }
+  document.querySelectorAll('[data-view]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      setView(btn.getAttribute('data-view'), true);
+    });
+  });
+
+  // Scoped Global Tech flash cards and table search
+  var gRoot = views.global;
   function setOpen(card, open){
     var btn=card.querySelector('.fc-front'), body=card.querySelector('.fc-body');
+    if(!btn || !body) return;
     card.classList.toggle('open',open);
     btn.setAttribute('aria-expanded',open?'true':'false');
     body.style.maxHeight=open?(body.scrollHeight+60)+'px':'0px';
   }
-  document.querySelectorAll('.fc').forEach(function(card){
-    card.querySelector('.fc-front').addEventListener('click',function(){
-      setOpen(card,!card.classList.contains('open'));
+  if(gRoot){
+    gRoot.querySelectorAll('.fc').forEach(function(card){
+      var f = card.querySelector('.fc-front');
+      if(f) f.addEventListener('click',function(){
+        setOpen(card,!card.classList.contains('open'));
+      });
+    });
+    var ea=document.getElementById('expandAll'),ca=document.getElementById('collapseAll');
+    if(ea)ea.addEventListener('click',function(){gRoot.querySelectorAll('.fc').forEach(function(c){setOpen(c,true);});});
+    if(ca)ca.addEventListener('click',function(){gRoot.querySelectorAll('.fc').forEach(function(c){setOpen(c,false);});});
+    window.addEventListener('resize',function(){
+      gRoot.querySelectorAll('.fc.open .fc-body').forEach(function(b){
+        b.style.maxHeight=(b.scrollHeight+60)+'px';});
+    });
+    var q=document.getElementById('q');
+    if(q)q.addEventListener('input',function(e){
+      var v=e.target.value.toLowerCase();
+      gRoot.querySelectorAll('#idx tbody tr').forEach(function(r){
+        r.style.display=r.textContent.toLowerCase().indexOf(v)>-1?'':'none';});
+    });
+  }
+
+  // Deep-link & quick-jump routing (always activate container before measuring scrollHeight)
+  function routeHash(raw){
+    var h = (raw || location.hash || '').replace(/^#/, '');
+    if(!h || h === 'home'){ setView('home', false); return; }
+    if(h === 'global'){ setView('global', false); return; }
+    if(h === 'vfx'){ setView('vfx', false); return; }
+    if(h.indexOf('vfx-') === 0){
+      setView('vfx', false);
+      setTimeout(function(){
+        var el = document.getElementById(h);
+        if(el){
+          if(el.classList.contains('vfx-fc') && window.__vfxSetOpen) window.__vfxSetOpen(el, true);
+          el.scrollIntoView({behavior:'smooth', block:'start'});
+        }
+      }, 40);
+      return;
+    }
+    setView('global', false);
+    setTimeout(function(){
+      var el = document.getElementById(h);
+      if(el){
+        if(el.classList.contains('fc')) setOpen(el, true);
+        el.scrollIntoView({behavior:'smooth', block:'center'});
+      }
+    }, 40);
+  }
+  document.querySelectorAll('[data-jump]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var target = btn.getAttribute('data-jump');
+      try{ history.replaceState(null, '', '#' + target); }catch(e){}
+      routeHash(target);
     });
   });
-  var ea=document.getElementById('expandAll'),ca=document.getElementById('collapseAll');
-  if(ea)ea.addEventListener('click',function(){document.querySelectorAll('.fc').forEach(function(c){setOpen(c,true);});});
-  if(ca)ca.addEventListener('click',function(){document.querySelectorAll('.fc').forEach(function(c){setOpen(c,false);});});
-  try{
-    if(location.hash){var el=document.querySelector(location.hash);
-      if(el&&el.classList.contains('fc')){setOpen(el,true);
-        setTimeout(function(){el.scrollIntoView({block:'center'});},100);}}
-  }catch(e){}
-  window.addEventListener('resize',function(){
-    document.querySelectorAll('.fc.open .fc-body').forEach(function(b){
-      b.style.maxHeight=(b.scrollHeight+60)+'px';});
-  });
-  var q=document.getElementById('q');
-  if(q)q.addEventListener('input',function(e){
-    var v=e.target.value.toLowerCase();
-    document.querySelectorAll('#idx tbody tr').forEach(function(r){
-      r.style.display=r.textContent.toLowerCase().indexOf(v)>-1?'':'none';});
-  });
+  window.addEventListener('hashchange', function(){ routeHash(location.hash); });
+  routeHash(location.hash);
 })();
-"""
+""" + vfx_report.VFX_JS
 
 
 def _fc_head(idx, score, category, color, state, title, teaser, foot,
@@ -565,6 +703,94 @@ def _editorial_body(d: dict) -> str:
     return "".join(P)
 
 
+def _render_hub(a: dict, day: str) -> str:
+    s, t = a["stats"], a["trends"]
+    vfx = a.get("vfx") or {}
+    vs, vt = vfx.get("stats", {}), vfx.get("trends", {})
+    g_lead = a["top_stories"][0]["headline"] if a.get("top_stories") else "Live AI & Tech stories consolidated."
+    v_lead = vfx["top_stories"][0]["headline"] if vfx.get("top_stories") else "Live 3D, VFX & Studio breakthroughs."
+
+    g_cats = t.get("categories", [])[:3]
+    g_mx = max((x[2] for x in g_cats), default=1) or 1
+    g_bars = "".join(
+        f'<div class="pc-bar-row"><span title="{E(lbl)}">{E(lbl)}</span>'
+        f'<div class="pc-bar-track"><i style="width:{max(6, round(100 * n / g_mx))}%;background:{col}"></i></div>'
+        f'<b>{n}</b></div>'
+        for lbl, col, n in g_cats
+    )
+
+    v_cats = [c for c in vt.get("categories", []) if c[3] > 0][:3]
+    v_mx = max((x[3] for x in v_cats), default=1) or 1
+    v_bars = "".join(
+        f'<div class="pc-bar-row"><span title="{E(lbl)}">{E(lbl)}</span>'
+        f'<div class="pc-bar-track"><i style="width:{max(6, round(100 * tot / v_mx))}%;background:{col}"></i></div>'
+        f'<b>{tot}</b></div>'
+        for _cid, lbl, col, tot, _ch in v_cats
+    )
+
+    total_scanned = s.get("raw", 0) + vs.get("raw", 0)
+    return f"""
+<main id="view-home" class="radar-view active">
+  <div class="hub-wrap">
+    <div class="hub-head">
+      <div>
+        <div class="hub-kicker">BOT RADAR · v{E(C.AGENT_VERSION)} · {E(day)}</div>
+        <h1 class="hub-title">Dual-Stream AI Intelligence Radar</h1>
+        <p class="hub-sub">{total_scanned:,} live signals scanned across news, research papers, developer pulse, and studio CG journals. Choose your radar below.</p>
+      </div>
+    </div>
+
+    <div class="hub-grid">
+      <section class="portal-card global" aria-label="Global Tech briefing">
+        <div class="pc-eyebrow">Worldwide AI &amp; Tech Briefing</div>
+        <h2>Global Tech</h2>
+        <p class="pc-desc">Frontier model releases, arXiv research, chips &amp; compute infrastructure, capital markets, policy &amp; safety, ranked with 30-day rolling memory.</p>
+        <div class="pc-stats">
+          <div class="pc-stat"><b>{s.get("unique", 0)}</b><span>Unique events</span></div>
+          <div class="pc-stat"><b>{s.get("clusters", 0)}</b><span>Clusters</span></div>
+          <div class="pc-stat"><b>{s.get("sources", 0)}</b><span>Sources</span></div>
+          <div class="pc-stat"><b>{t.get("max_score", 0)}</b><span>Peak score</span></div>
+        </div>
+        <div class="pc-lead">
+          <div class="pc-lead-lbl">Lead Global Headline</div>
+          <div class="pc-lead-txt">{E(g_lead)}</div>
+        </div>
+        <div class="pc-bars">{g_bars}</div>
+        <button type="button" class="pc-cta" data-view="global">Open Global Tech &rarr;</button>
+      </section>
+
+      <section class="portal-card vfx" aria-label="3D, VFX and Tech studio briefing">
+        <div class="pc-eyebrow">For Artists · Supervisors · Technical Heads</div>
+        <h2>3D, VFX &amp; Tech</h2>
+        <p class="pc-desc">Neural 3D &amp; Gaussian Splatting, VFX simulation, animation &amp; digital humans, generative video &amp; world models, compositing, OpenUSD pipelines, graphs &amp; evolution.</p>
+        <div class="pc-stats">
+          <div class="pc-stat"><b>{vs.get("unique", 0)}</b><span>Studio updates</span></div>
+          <div class="pc-stat"><b>{vs.get("clusters", 0)}</b><span>Clusters</span></div>
+          <div class="pc-stat"><b>{vs.get("papers", 0)}</b><span>Graphics papers</span></div>
+          <div class="pc-stat"><b>{vs.get("production_ready_pct", 0)}%</b><span>Prod-Ready</span></div>
+        </div>
+        <div class="pc-lead">
+          <div class="pc-lead-lbl">Top Studio Breakthrough</div>
+          <div class="pc-lead-txt">{E(v_lead)}</div>
+        </div>
+        <div class="pc-bars">{v_bars}</div>
+        <button type="button" class="pc-cta" data-view="vfx">Open 3D, VFX &amp; Tech &rarr;</button>
+      </section>
+    </div>
+
+    <div class="hub-jumps">
+      <span>Quick Jump</span>
+      <button type="button" class="hub-jbtn" data-jump="fc-1">Global Headlines</button>
+      <button type="button" class="hub-jbtn" data-jump="global-trends">Global Trends</button>
+      <button type="button" class="hub-jbtn" data-jump="vfx-radar">VFX Readiness &amp; Charts</button>
+      <button type="button" class="hub-jbtn" data-jump="vfx-pipeline">7-Stage Pipeline Map</button>
+      <button type="button" class="hub-jbtn" data-jump="vfx-evolution">Evolution (2020→2026+)</button>
+      <button type="button" class="hub-jbtn" data-jump="vfx-dossiers">Studio Dossiers</button>
+    </div>
+  </div>
+</main>"""
+
+
 def render_html(a: dict) -> str:
     m, s, t = a["meta"], a["stats"], a["trends"]
     day = a.get("report_date") or a["generated_at"][:10]
@@ -572,10 +798,30 @@ def render_html(a: dict) -> str:
     H: list[str] = []
     H.append('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n'
              '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-             f'<title>{E(C.AGENT_NAME)} · {E(day)}</title>\n<style>{_CSS}</style></head><body>')
+             f'<title>{E(C.AGENT_NAME)} v{E(C.AGENT_VERSION)} · {E(day)}</title>\n<style>{_CSS}</style></head><body>')
 
-    H.append(f'<header><div class="wrap"><div class="brand"><div class="logo">A</div><div>'
-             f'<h1>{E(C.AGENT_NAME)} · AI &amp; Tech Daily Intelligence</h1>'
+    # Sticky top navigation bar + live status anchor
+    H.append(
+        f'<nav id="radar-nav" aria-label="Primary radar navigation"><div class="rn-in">'
+        f'<button type="button" class="rn-brand" data-view="home">'
+        f'<span class="rn-mark">{_RADAR_SVG}</span><span>{E(C.AGENT_NAME)}</span>'
+        f'<span class="rn-ver">v{E(C.AGENT_VERSION)}</span></button>'
+        f'<div class="rn-tabs" role="tablist">'
+        f'<button type="button" class="rn-tab active" data-view="home" role="tab">Overview</button>'
+        f'<button type="button" class="rn-tab" data-view="global" role="tab">Global Tech</button>'
+        f'<button type="button" class="rn-tab" data-view="vfx" role="tab">3D, VFX &amp; Tech</button>'
+        f'</div>'
+        f'<div id="radar-live-anchor"><span class="rn-static-meta">{E(day)} · {m["hours"]}h window</span></div>'
+        f'</div></nav>'
+    )
+
+    # Opening 2-section hub
+    H.append(_render_hub(a, day))
+
+    # Global Tech view (existing content preserved intact)
+    H.append('<main id="view-global" class="radar-view">')
+    H.append(f'<header><div class="wrap"><div class="brand"><div class="logo">{_RADAR_SVG}</div><div>'
+             f'<h1>{E(C.AGENT_NAME)} · Global Tech Intelligence</h1>'
              f'<div class="tag">{E(C.AGENT_TAGLINE)}</div></div></div>'
              f'<div class="meta"><span>Report date {E(day)}</span>'
              f'<span>Window {E(_t(m["window_start"]))} → {E(_t(m["window_end"]))}</span>'
@@ -688,7 +934,7 @@ def render_html(a: dict) -> str:
     H.append('</div></div></div>')
 
     # Trends
-    H.append('<h2>Trend Signals</h2><div class="grid2">')
+    H.append('<h2 id="global-trends">Trend Signals</h2><div class="grid2">')
     H.append('<div class="card"><h3>Domain heat</h3><table><tbody>')
     mx = max((x[2] for x in t["categories"]), default=1)
     for label, color, n in t["categories"]:
@@ -774,24 +1020,47 @@ def render_html(a: dict) -> str:
 
     H.append(f'<footer>{E(C.AGENT_NAME)} v{E(C.AGENT_VERSION)} · generated {E(_t(a["generated_at"]))} '
              f'· memory state/history.json · raw data reports/{E(day)}/raw_items.json</footer>')
-    H.append('</div><script>' + _JS + '</script></body></html>')
+    H.append('</div></main>')
+
+    # 3D, VFX & Tech view
+    H.append('<main id="view-vfx" class="radar-view">')
+    if a.get("vfx"):
+        H.append(vfx_report.render_vfx_view(a["vfx"], day))
+        H.append(f'<div class="wrap"><footer>{E(C.AGENT_NAME)} v{E(C.AGENT_VERSION)} · 3D, VFX &amp; Tech · '
+                 f'generated {E(_t(a["generated_at"]))} · raw data reports/{E(day)}/vfx_raw_items.json</footer></div>')
+    else:
+        H.append('<div class="wrap"><div class="card"><p>3D, VFX &amp; Tech stream data is unavailable for this run.</p></div></div>')
+    H.append('</main>')
+
+    H.append('<script>' + _JS + '</script></body></html>')
     return "\n".join(H)
 
 
 def write_outputs(a: dict, outdir: str) -> dict:
     os.makedirs(outdir, exist_ok=True)
     day = a.get("report_date") or a["generated_at"][:10]
-    md_path = os.path.join(outdir, f"AiSync2030_Daily_{day}.md")
-    html_path = os.path.join(outdir, f"AiSync2030_Daily_{day}.html")
+    md_path = os.path.join(outdir, f"BOT_RADAR_Daily_{day}.md")
+    html_path = os.path.join(outdir, f"BOT_RADAR_Daily_{day}.html")
     raw_path = os.path.join(outdir, "raw_items.json")
+    vfx_raw_path = os.path.join(outdir, "vfx_raw_items.json")
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(render_markdown(a))
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(render_html(a))
-    public = {k: v for k, v in a.items() if k != "all_items"}
+    public = {}
+    for k, v in a.items():
+        if k == "all_items":
+            continue
+        if k == "vfx" and isinstance(v, dict):
+            public[k] = {vk: vv for vk, vv in v.items() if vk != "all_items"}
+        else:
+            public[k] = v
     with open(raw_path, "w", encoding="utf-8") as f:
         json.dump(a["all_items"], f, ensure_ascii=False, indent=2)
+    if a.get("vfx"):
+        with open(vfx_raw_path, "w", encoding="utf-8") as f:
+            json.dump(a["vfx"].get("all_items", []), f, ensure_ascii=False, indent=2)
     with open(os.path.join(outdir, "analysis.json"), "w", encoding="utf-8") as f:
         json.dump(public, f, ensure_ascii=False, indent=2)
-    return {"markdown": md_path, "html": html_path, "raw": raw_path,
+    return {"markdown": md_path, "html": html_path, "raw": raw_path, "vfx_raw": vfx_raw_path,
             "analysis": os.path.join(outdir, "analysis.json")}

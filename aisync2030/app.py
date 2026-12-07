@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""AiSync2030 Web App.
+"""BOT RADAR Web App.
 
 Open the app in a browser and it automatically refreshes from live sources and
-shows the newest report. A background thread keeps refreshing while the app is
-open, and a "Refresh now" button forces an immediate update.
+shows the newest Global Tech + 3D, VFX & Tech report. A background thread keeps
+refreshing while the app is open, and a "Refresh now" button forces an update.
 
 Zero third-party dependencies: Python standard library only.
 The service binds 0.0.0.0 and honours the PORT environment variable.
@@ -35,6 +35,7 @@ _state = {
     "error": None,
     "runs": 0,
     "stats": {},
+    "vfx_stats": {},
     "report_date": None,
     "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
 }
@@ -51,9 +52,10 @@ def latest_report():
         reverse=True,
     )
     for day in days:
-        path = os.path.join(REPORT_DIR, day, f"AiSync2030_Daily_{day}.html")
-        if os.path.isfile(path):
-            return path, day
+        for prefix in ("BOT_RADAR_Daily_", "AiSync2030_Daily_"):
+            path = os.path.join(REPORT_DIR, day, f"{prefix}{day}.html")
+            if os.path.isfile(path):
+                return path, day
     return None
 
 
@@ -80,6 +82,11 @@ def _worker():
             _state["stats"] = {
                 k: res["stats"].get(k)
                 for k in ("raw", "unique", "clusters", "sources", "new", "tracked")
+            }
+            vs = res.get("vfx_stats") or {}
+            _state["vfx_stats"] = {
+                k: vs.get(k)
+                for k in ("raw", "unique", "clusters", "sources", "papers", "production_ready_pct")
             }
             rep = latest_report()
             _state["report_date"] = rep[1] if rep else res.get("report_date")
@@ -116,6 +123,7 @@ def status() -> dict:
     s["age_seconds"] = int(age) if rep else None
     s["auto_interval_min"] = AUTO_INTERVAL // 60
     s["min_open_gap"] = MIN_OPEN_GAP
+    s["agent_name"] = C.AGENT_NAME
     s["agent_version"] = C.AGENT_VERSION
     return s
 
@@ -135,33 +143,40 @@ def _auto_loop():
 
 # --------------------------------------------------------------- injected UI
 _LIVE_HTML = """
-<div id="aisync-live" role="status" aria-live="polite">
-  <span class="aisync-dot"></span>
-  <span id="aisync-live-text">Checking for updates&hellip;</span>
-  <button type="button" id="aisync-refresh">Refresh now</button>
+<div id="botradar-live" role="status" aria-live="polite">
+  <span class="br-dot"></span>
+  <span id="br-live-text">Checking for updates&hellip;</span>
+  <button type="button" id="br-refresh">Refresh now</button>
 </div>
 <style>
-#aisync-live{position:fixed;top:14px;right:18px;z-index:99999;display:flex;align-items:center;gap:9px;
-background:rgba(19,24,40,.95);border:1px solid #33406a;border-radius:30px;padding:7px 8px 7px 14px;
-font:12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#dbe4ff;
-box-shadow:0 8px 30px #0009;backdrop-filter:blur(8px);max-width:min(92vw,520px)}
-#aisync-live .aisync-dot{width:8px;height:8px;border-radius:50%;background:#37c9a3;flex:0 0 auto;
-animation:aisync-pulse 2s infinite}
-#aisync-live.busy .aisync-dot{background:#ffb454;animation-duration:.8s}
-#aisync-live.err .aisync-dot{background:#ff7a7a;animation:none}
-#aisync-live.new{border-color:#8b6cff;cursor:pointer}
-@keyframes aisync-pulse{0%,100%{opacity:1}50%{opacity:.3}}
-#aisync-live button{background:#2a2150;border:1px solid #4b3a8a;color:#d5c6ff;
-border-radius:20px;padding:4px 11px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
-#aisync-live button:hover{background:#3a2d6b}
-@media(max-width:640px){#aisync-live{top:auto;bottom:14px;right:14px;left:14px;justify-content:space-between}}
+#botradar-live{position:fixed;bottom:16px;right:18px;z-index:99999;display:flex;align-items:center;gap:8px;
+background:rgba(15,21,34,.95);border:1px solid #2a3750;border-radius:30px;padding:5px 7px 5px 12px;
+font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#dbe4ff;
+box-shadow:0 8px 26px #0008;backdrop-filter:blur(8px);max-width:min(92vw,440px)}
+#botradar-live.docked{position:static;box-shadow:none;backdrop-filter:none;background:#111827;padding:4px 6px 4px 11px}
+#botradar-live .br-dot{width:8px;height:8px;border-radius:50%;background:#34d399;flex:0 0 auto;
+animation:br-pulse 2s infinite}
+#botradar-live.busy .br-dot{background:#f59e0b;animation-duration:.8s}
+#botradar-live.err .br-dot{background:#fb7185;animation:none}
+#botradar-live.new{border-color:#2dd4bf;cursor:pointer}
+@keyframes br-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+#botradar-live button{background:#152c36;border:1px solid #275866;color:#99f6e4;
+border-radius:20px;padding:4px 10px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+#botradar-live button:hover{background:#1c3d4a}
+@media(max-width:720px){#botradar-live.docked{width:100%;justify-content:space-between}}
 </style>
 <script>
 (function(){
-  var bar=document.getElementById('aisync-live'),
-      txt=document.getElementById('aisync-live-text'),
-      btn=document.getElementById('aisync-refresh');
+  var bar=document.getElementById('botradar-live'),
+      txt=document.getElementById('br-live-text'),
+      btn=document.getElementById('br-refresh');
   if(!bar||!txt||!btn)return;
+  var anchor=document.getElementById('radar-live-anchor');
+  if(anchor){
+    anchor.innerHTML='';
+    bar.classList.add('docked');
+    anchor.appendChild(bar);
+  }
   var shown=null,_t=null;
   function get(){return fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json();});}
   function fmt(iso){
@@ -170,11 +185,15 @@ border-radius:20px;padding:4px 11px;font:inherit;font-size:11.5px;cursor:pointer
       {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
     catch(e){return String(iso).slice(0,16);}
   }
+  function setCls(st){
+    var docked=bar.classList.contains('docked')?'docked':'';
+    bar.className=(docked?docked+' ':'')+(st||'');
+  }
   function paint(s){
-    if(s.error){bar.className='err';txt.textContent='Update failed - showing last report';return;}
-    if(s.refreshing){bar.className='busy';txt.textContent='Updating from live sources...';return;}
-    bar.className='';
-    txt.textContent='Updated '+fmt(s.last_run)+' | '+s.report_date;
+    if(s.error){setCls('err');txt.textContent='Update failed - showing last report';return;}
+    if(s.refreshing){setCls('busy');txt.textContent='Updating live sources...';return;}
+    setCls('');
+    txt.textContent='Updated '+fmt(s.last_run)+' · '+s.report_date;
   }
   function waitDone(){
     (function tick(){
@@ -186,23 +205,23 @@ border-radius:20px;padding:4px 11px;font:inherit;font-size:11.5px;cursor:pointer
     })();
   }
   function kick(force){
-    bar.className='busy';txt.textContent='Updating from live sources...';
+    setCls('busy');txt.textContent='Updating live sources...';
     fetch('/api/refresh'+(force?'?force=1':''),{method:'POST'})
       .then(function(){_t=setTimeout(waitDone,700);})
       .catch(function(){txt.textContent='Offline - showing saved report';});
   }
   get().then(function(s){
     shown=s.last_run;paint(s);
-    var auto=sessionStorage.getItem('aisync_auto');
+    var auto=sessionStorage.getItem('botradar_auto');
     if(!auto&&!s.refreshing&&s.stale){
-      sessionStorage.setItem('aisync_auto','1');kick(false);
+      sessionStorage.setItem('botradar_auto','1');kick(false);
     } else if(s.refreshing){
       waitDone();
     }
     setInterval(function(){
       get().then(function(s){
-        if(s.last_run&&s.last_run!==shown&&!s.refreshing&&bar.className!=='new'){
-          bar.className='new';
+        if(s.last_run&&s.last_run!==shown&&!s.refreshing&&!bar.classList.contains('new')){
+          setCls('new');
           txt.innerHTML='<b>New update ready</b> - click to load';
           bar.style.cursor='pointer';
           bar.onclick=function(){location.reload();};
@@ -226,7 +245,7 @@ def inject(html: str) -> str:
 
 # --------------------------------------------------------------- HTTP layer
 class Handler(BaseHTTPRequestHandler):
-    server_version = "AiSync2030/1.0"
+    server_version = "BOT-RADAR/1.2"
 
     def log_message(self, fmt, *args):                          # quiet by default
         pass
@@ -256,7 +275,7 @@ class Handler(BaseHTTPRequestHandler):
             if not rep:
                 refresh(force=True)
                 self._send(200,
-                           b"<h1 style='font-family:sans-serif'>Building your first report... reload in a few seconds.</h1>",
+                           b"<h1 style='font-family:sans-serif'>BOT RADAR is building your first dual report... reload in a few seconds.</h1>",
                            "text/html; charset=utf-8")
                 return
             with open(rep[0], "r", encoding="utf-8") as f:
@@ -287,8 +306,8 @@ def serve(port: int | None = None, hours: int = C.DEFAULT_HOURS, host: str = "0.
     threading.Thread(target=_auto_loop, daemon=True).start()
     server = ThreadingHTTPServer((host, p), Handler)
     server.daemon_threads = True
-    print(f"[AiSync2030] Web app running at http://localhost:{p} "
-          f"(auto-refresh every {AUTO_INTERVAL // 60} min, {hours}h window)", flush=True)
+    print(f"[BOT RADAR] Web app v{C.AGENT_VERSION} running at http://localhost:{p} "
+          f"(auto-refresh every {AUTO_INTERVAL // 60} min, {hours}h global / {max(hours, C.VFX_DEFAULT_HOURS)}h vfx window)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

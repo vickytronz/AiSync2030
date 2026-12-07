@@ -318,3 +318,180 @@ def collect_all(hours: int = C.DEFAULT_HOURS, log: list[str] | None = None):
         "log": list(log),
     }
     return items, meta
+
+
+# ================================================================
+# 3D, VFX & TECH STREAM COLLECTORS
+# ================================================================
+def collect_vfx_rss(start, log: list[str], enabled_ids: set[str] | None = None) -> list[Item]:
+    sources = [s for s in C.VFX_RSS_SOURCES if not enabled_ids or s["id"] in enabled_ids]
+
+    def work(s: dict):
+        data = fetch(s["url"])
+        if not data:
+            return s["name"], [], "fetch failed"
+        raw = _parse_feed(data, s)
+        items: list[Item] = []
+        for r in raw[: C.MAX_PER_SOURCE * 3]:
+            ok, iso = _within(r["published_raw"], start)
+            if not ok:
+                continue
+            items.append(new_item(
+                title=r["title"], url=r["url"], summary=r["summary"],
+                source=s["name"], source_id=s["id"], source_type="rss",
+                authority=s["authority"], region=s["region"], published=iso,
+                sources=[s["name"]], urls=[r["url"]], stream="vfx3d",
+            ))
+            if len(items) >= C.MAX_PER_SOURCE:
+                break
+        return s["name"], items, f"{len(items)} items"
+
+    return _parallel(sources, work, "VFX-RSS", log)
+
+
+def collect_vfx_google_news(start, log: list[str]) -> list[Item]:
+    def work(spec):
+        query, region = spec
+        q = urllib.parse.quote(query)
+        url = (f"https://news.google.com/rss/search?q={q}"
+               "&hl=en-US&gl=US&ceid=US:en")
+        data = fetch(url)
+        if not data:
+            return query, [], "fetch failed"
+        raw = _parse_feed(data, {"kind": "rss"})
+        items: list[Item] = []
+        for r in raw:
+            ok, iso = _within(r["published_raw"], start)
+            if not ok:
+                continue
+            publisher = _english_only(r.get("publisher", "")) or "Google News"
+            title = re.sub(r"\s+-\s+[^-]{2,40}$", "", r["title"]).strip()
+            items.append(new_item(
+                title=title, url=r["url"], summary=_english_only(r["summary"]),
+                source=publisher, source_id="vfx_gnews",
+                source_type="news", authority=0.64, region=region, published=iso,
+                sources=[publisher], urls=[r["url"]], stream="vfx3d",
+            ))
+        return query, items, f"{len(items)} items"
+
+    return _parallel(C.VFX_GOOGLE_NEWS_QUERIES, work, "VFX-News", log)
+
+
+def collect_vfx_hn(start, log: list[str]) -> list[Item]:
+    ts = int(start.timestamp())
+
+    def work(query):
+        params = urllib.parse.urlencode({
+            "query": query, "tags": "story",
+            "numericFilters": f"created_at_i>{ts}",
+            "hitsPerPage": 40,
+        })
+        data = fetch(f"https://hn.algolia.com/api/v1/search_by_date?{params}")
+        if not data:
+            return query, [], "fetch failed"
+        try:
+            payload = json.loads(data.decode("utf-8", "ignore"))
+        except Exception:
+            return query, [], "parse failed"
+        items: list[Item] = []
+        for h in payload.get("hits", []):
+            title = clean_text(h.get("title") or h.get("story_title"), 400)
+            if not title:
+                continue
+            oid = h.get("objectID", "")
+            link = h.get("url") or h.get("story_url") or f"https://news.ycombinator.com/item?id={oid}"
+            dt = parse_date(h.get("created_at"))
+            if dt is None or dt < start:
+                continue
+            points = int(h.get("points") or 0)
+            comments = int(h.get("num_comments") or 0)
+            items.append(new_item(
+                title=title, url=link, summary="", source="Hacker News",
+                source_id="vfx_hn", source_type="hn", authority=0.66, region="global",
+                published=dt.isoformat(), engagement=points + comments * 2,
+                sources=["Hacker News"], urls=[link], stream="vfx3d",
+            ))
+        return query, items, f"{len(items)} items"
+
+    return _parallel(C.VFX_HN_QUERIES, work, "VFX-HN", log)
+
+
+def collect_vfx_arxiv(start, log: list[str]) -> list[Item]:
+    params = urllib.parse.urlencode({
+        "search_query": C.VFX_ARXIV_QUERY,
+        "sortBy": "submittedDate", "sortOrder": "descending",
+        "max_results": 60, "start": 0,
+    })
+    url = f"https://export.arxiv.org/api/query?{params}"
+    data = fetch(url, timeout=30)
+    items: list[Item] = []
+    if not data:
+        log.append("[VFX-arXiv] fetch failed (skipped)")
+        return items
+    try:
+        root = ET.fromstring(data)
+    except Exception:
+        log.append("[VFX-arXiv] parse failed (skipped)")
+        return items
+    for e in root.findall(ATOM_NS + "entry"):
+        title = clean_text(_child_text(e, ATOM_NS + "title"), 400)
+        link = _child_text(e, ATOM_NS + "id")
+        summary = clean_text(_child_text(e, ATOM_NS + "summary"), 1800)
+        pub = _child_text(e, ATOM_NS + "published", ATOM_NS + "updated")
+        dt = parse_date(pub)
+        if dt is None or dt < start:
+            continue
+        authors = [clean_text(a.findtext(ATOM_NS + "name") or "", 60)
+                   for a in e.findall(ATOM_NS + "author")]
+        cats = [c.get("term", "") for c in e.findall(ATOM_NS + "category")]
+        aid = link.rsplit("/", 1)[-1] if link else ""
+        cat_tag = f"[{', '.join(cats[:3])}] " if cats else ""
+        auth_tag = f"Authors: {', '.join(authors[:3])}. " if authors else ""
+        items.append(new_item(
+            title=title, url=link,
+            summary=f"{cat_tag}{auth_tag}{summary}",
+            source="arXiv Graphics/CV", source_id="arxiv_vfx", source_type="arxiv",
+            authority=0.90, region="global", published=dt.isoformat(),
+            sources=[f"arXiv {aid}"],
+            urls=[link], stream="vfx3d",
+        ))
+    log.append(f"[VFX-arXiv] {len(items)} items")
+    return items
+
+
+def collect_vfx_all(hours: int = C.VFX_DEFAULT_HOURS, log: list[str] | None = None):
+    """Collect 3D, VFX, Animation, Generative Media & Compositing intelligence concurrently."""
+    log = log if log is not None else []
+    end = utcnow()
+    start = end - timedelta(hours=hours)
+    log.append(f"[VFX] Collection window: {start.isoformat()} -> {end.isoformat()} ({hours}h)")
+
+    buckets = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {
+            "rss": pool.submit(collect_vfx_rss, start, log),
+            "news": pool.submit(collect_vfx_google_news, start, log),
+            "hn": pool.submit(collect_vfx_hn, start, log),
+            "arxiv": pool.submit(collect_vfx_arxiv, start, log),
+        }
+        for key, f in futs.items():
+            try:
+                buckets.append((key, f.result()))
+            except Exception as exc:
+                log.append(f"[VFX-{key}] channel error: {exc}")
+
+    items: list[Item] = []
+    by_channel: dict[str, int] = {}
+    for key, bucket in buckets:
+        by_channel[key] = len(bucket)
+        items.extend(bucket)
+    meta = {
+        "window_start": start.isoformat(),
+        "window_end": end.isoformat(),
+        "hours": hours,
+        "raw_total": len(items),
+        "by_channel": by_channel,
+        "log": list(log),
+    }
+    return items, meta
+

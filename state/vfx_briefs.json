@@ -1,0 +1,173 @@
+{
+  "brief": "Deep technical dossiers curated for VFX Artists, CG/VFX Supervisors, and Technical Heads — connecting live research breakthroughs to real studio pipelines, ACES color standards, OpenUSD asset schemas, and GPU infrastructure economics.",
+  "dossiers": [
+    {
+      "id": "gsplat-pipeline",
+      "title": "3D & 4D Gaussian Splatting in Production VFX & Real-Time Pipelines",
+      "tag": "3D & Neural Geometry · Production Guide",
+      "discipline": "geometry3d",
+      "maturity": "Pilot -> Emerging Production",
+      "facts": [
+        "3D Gaussian Splatting (3DGS) encodes captured or generated scenes as anisotropic 3D covariance Gaussians with spherical harmonics, rasterizing photoreal novel views at 100+ FPS — orders of magnitude faster than NeRF ray marching.",
+        "Modern capture-to-splat bridges (Jawset Postshot, Nerfstudio gsplat, Unreal & Nuke plugins, OpenUSD splat extensions) allow location scouts and environments teams to turn multi-view camera arrays or drone sweeps into navigable set extensions in minutes rather than days of cleanup.",
+        "Dynamic 4D Gaussian Splatting (4DGS) and deformable splat rigs extend static captures to moving crowds, water, and performance capture, though temporal VRAM footprint rises rapidly without compression/pruning.",
+        "Relighting remains the central production gap: standard spherical-harmonic splats bake capture lighting, requiring emerging normal/albedo/roughness splat decompositions (Relightable 3DGS / PBR splats) for seamless CG shadow casting."
+      ],
+      "bottlenecks": [
+        "Baked-in scene lighting complicates HDRI relighting unless captured under flat overcast light or decomposed into intrinsic PBR splat channels.",
+        "Anti-aliasing and depth sorting edge artifacts can shimmer during rapid rack focus or deep compositing Z-defocus passes.",
+        "Non-standard file interchange (raw .ply vs compressed .splat/.spz vs OpenUSD schemas) fragments shot handoffs between capture, layout, and lighting."
+      ],
+      "role_playbook": {
+        "artist": "Capture dense overlapping camera loops with locked exposure and shutter speed; treat 3DGS as a fast midground/background set extension and layout proxy rather than hero deforming geo.",
+        "supervisor": "Separate 'witness/layout splats' from 'final-pixel backdrops'. Require matte-painting paintovers or intrinsic relighting tests before greenlighting 3DGS under moving CG key lights.",
+        "tech_head": "Standardize an OpenUSD + compressed splat ingest schema with automated bounding-box cropping, world-scale alignment to Lidar survey, and Nuke/Unreal depth-export tests."
+      },
+      "sources": [
+        {"name": "SIGGRAPH 3DGS Ecosystem & gsplat", "url": "https://docs.gsplat.studio/"},
+        {"name": "Alliance for OpenUSD (AOUSD)", "url": "https://aousd.org/"}
+      ],
+      "match": ["gaussian", "3dgs", "4dgs", "splat", "nerfstudio", "postshot", "radiance", "photogrammetry"]
+    },
+    {
+      "id": "neural-compositing",
+      "title": "Neural Compositing, Shot-Trained Roto (CopyCat/SAM 2), AOV Estimation & Relighting",
+      "tag": "Compositing · Highest Studio ROI",
+      "discipline": "compositing",
+      "maturity": "Production Ready",
+      "facts": [
+        "Shot-specific machine learning inside Foundry Nuke (CopyCat / AIR) lets compositors train lightweight networks directly on 5–20 artist-painted keyframes of a shot, automating complex motion-blur roto, beauty work, de-aging, and rig removal across hundreds of frames.",
+        "Foundation vision models — Meta SAM 2 for temporal object segmentation and Depth Anything V2 / Lotus for monocular depth & normal maps — provide zero-shot matte and atmospheric Z-depth starting points in seconds.",
+        "Neural relighting and intrinsic decomposition models (estimating diffuse albedo, roughness, irradiance, and specular residuals directly from live plates or generative clips) are turning compositing into a pseudo-3D relighting desk.",
+        "HDR and super-resolution neural filters (such as SDR-to-HDR conversion and optical-flow motion blur retiming) accelerate DI finishing and archive restoration workflows."
+      ],
+      "bottlenecks": [
+        "Many open/cloud vision models quantize inputs to 8-bit sRGB, clipping highlights above 1.0 and breaking ACEScg 32-bit float compositing math unless wrapped in log-space OCIO transforms.",
+        "Hallucinated micro-texture in generative inpainting often lacks matching film grain / sensor noise, triggering flicker during client theatrical QC.",
+        "Edge premultiplication around translucent hair, smoke, and depth-of-field bokeh still demands alpha edge-extend and manual core/despill polish."
+      ],
+      "role_playbook": {
+        "artist": "Run AI mattes and CopyCat outputs purely as utility mattes or log-encoded delta passes; always preserve original plate grain and high-dynamic-range highlights via grain-reapplication.",
+        "supervisor": "Enforce 'No 8-bit clamp' reviews: verify linear EXR A/B wipes at high exposure stops (+/- 3 stops) on every AI cleanup, paintout, and relight shot.",
+        "tech_head": "Wrap approved ONNX/TorchScript CatFiles inside studio Nuke gizmos with OCIO lin-to-log pre/post wrappers, local GPU queue scheduling, and zero external cloud uploads."
+      },
+      "sources": [
+        {"name": "Foundry Nuke CopyCat / AIR", "url": "https://www.foundry.com/products/nuke"},
+        {"name": "OpenColorIO (ASWF)", "url": "https://opencolorio.org/"}
+      ],
+      "match": ["compositing", "rotoscoping", "roto", "copycat", "nuke", "sam 2", "sam2", "inpainting", "relight", "aces", "ocio", "matte", "depth"]
+    },
+    {
+      "id": "gen-video-world",
+      "title": "Generative Video & World Models: Previs Acceleration vs Final-Pixel Shot Reality",
+      "tag": "Generative Video & World Models · Previs / Shot Strategy",
+      "discipline": "gen_media",
+      "maturity": "Pilot (Previs Ready / Hero Selective)",
+      "facts": [
+        "Frontier video generators (Sora, Veo, Runway, Kling, Luma, Wan 2.x, HunyuanVideo) now deliver 1080p–4K clips with stronger camera-trajectory control, first/last frame interpolation, and motion-brush direction.",
+        "3D World Models (World Labs Marble, Google DeepMind Genie) move beyond flat 2D pixel prediction by synthesizing spatially persistent 3D environments that directors and virtual-production teams can orbit and export as splats or meshes.",
+        "Local ComfyUI + FLUX / Wan / ControlNet workflows let art departments drive generative video directly from Unreal/Blender depth, normal, and optical-flow render passes for faithful shot blocking.",
+        "Editorial previs and client pitchvis remain the strongest ROI zone, letting supervisors test pacing, lighting mood, and lens choices before committing expensive CG farm hours."
+      ],
+      "bottlenecks": [
+        "Physical plausibility failures (inconsistent reflections, drifting background signage, changing finger/limb counts) disqualify unedited gen-video from close-up hero shots.",
+        "Frame-rate judder, compressed H.264/MP4 delivery, and missing camera metadata/AOVs (alpha, Z-depth, motion vectors) impede multi-layer Nuke compositing.",
+        "Uncertain training-data provenance raises E&O insurance and studio client-NDA risks for theatrical and streaming deliverables."
+      ],
+      "role_playbook": {
+        "artist": "Drive generative models with Blender/Unreal greybox depth, Canny, and camera-motion passes via ComfyUI instead of pure text prompts so composition stays locked to director notes.",
+        "supervisor": "Approve gen-video decisively for pitchvis, moodboards, distant crowd/atmospheric plates, and abstract FX elements; keep hero characters and continuity-critical shots in controlled CG/live plates.",
+        "tech_head": "Isolate proprietary studio IP via air-gapped open-weight inference servers (ComfyUI API + TensorRT), strip/embed C2PA metadata, and require commercial indemnification on any SaaS model."
+      },
+      "sources": [
+        {"name": "Academy Software Foundation (ASWF)", "url": "https://www.aswf.io/"},
+        {"name": "Coalition for Content Provenance (C2PA)", "url": "https://c2pa.org/"}
+      ],
+      "match": ["sora", "veo", "runway", "kling", "luma", "world model", "marble", "genie", "generative video", "video generation", "flux", "comfyui", "previs", "storyboard"]
+    },
+    {
+      "id": "animation-digital-humans",
+      "title": "AI Character Animation, Markerless Mocap & Real-Time Digital Humans",
+      "tag": "Animation & Digital Humans · Character Pipeline",
+      "discipline": "animation",
+      "maturity": "Pilot -> Production Helper",
+      "facts": [
+        "Markerless multi-view and monocular video mocap systems extract full-body skeletal motion from standard witness cameras or on-set footage without optical suits or retro-reflective markers.",
+        "Audio-driven facial synthesis (NVIDIA Audio2Face, MetaHuman Animator, FACS blendshape networks) generates synchronized lip, jaw, and upper-face micro-expressions directly from voice tracks, drastically accelerating episodic animation and foreign-language localization.",
+        "Physics-informed AI posing tools (such as Cascadeur and neural motion-inbetweening models) enforce center-of-mass balance, momentum arcs, and contact constraints during keyframe blocking.",
+        "Neural skinning and ML deformer caching inside Unreal Engine and Maya allow heavy offline muscle/cloth simulation behavior to evaluate at real-time 60+ FPS framerates."
+      ],
+      "bottlenecks": [
+        "Foot skating, ground penetration, and high-frequency jitter in monocular video mocap still require cleanup curves and IK pin passes in MotionBuilder or Maya.",
+        "Audio-only facial rigs struggle with subtext (suppressed anger, sarcasm, asymmetrical eye darts) without animator keyframe overrides.",
+        "Auto-rigging solutions frequently misplace joint pivots on stylized creature anatomy, armor plates, or non-humanoid proportions."
+      ],
+      "role_playbook": {
+        "artist": "Use markerless mocap and Audio2Face as a rapid first-pass blocking layer, then layer hand-crafted arcs, eye-line saccades, and silhouette poses on additive animation layers.",
+        "supervisor": "Audit foot-contact locking, silhouette clarity, and vocal-cavity emotion in dailies early; never accept raw mocap curves without clean IK/FK solve passes.",
+        "tech_head": "Standardize USD Skel bone naming and FACS 52/ARKit blendshape rigs across Maya, Unreal, and Houdini so AI motion/face outputs drop straight into character assets."
+      },
+      "sources": [
+        {"name": "NVIDIA Audio2Face & ACE", "url": "https://developer.nvidia.com/ace"},
+        {"name": "Unreal Engine MetaHuman", "url": "https://www.unrealengine.com/en-US/metahuman"}
+      ],
+      "match": ["animation", "mocap", "motion capture", "audio2face", "metahuman", "digital human", "rigging", "auto-rig", "lip sync", "blendshape", "cascadeur", "avatar"]
+    },
+    {
+      "id": "generative-3d-pbr",
+      "title": "Generative 3D Assets & PBR Materials: Topology, UVs & Asset Tiering",
+      "tag": "3D Asset Pipeline · Topology & Lookdev",
+      "discipline": "geometry3d",
+      "maturity": "Pilot (Tier-2/3 Ready)",
+      "facts": [
+        "Feed-forward 3D foundation models (Hunyuan3D 2.x, Microsoft TRELLIS, Meshy, Tripo, Hyper3D Rodin) now produce watertight meshes with base PBR texture maps in 10–60 seconds from single images or sketches.",
+        "Dedicated neural PBR material generators synthesize tileable albedo, normal, roughness, metallic, and height maps ready for Substance Designer/Painter and Unreal Material graphs.",
+        "Recent mesh-autoregressive and sharp-edge extraction papers focus directly on artist-usable quad flow and clean UV islands instead of dense marching-cubes triangle soup.",
+        "Agentic 3D tooling (driving Blender/Houdini procedural node graphs via Python/USD code) offers parametric editability that raw generated meshes lack."
+      ],
+      "bottlenecks": [
+        "Unconstrained image-to-3D still bakes cast shadows and specular highlights into albedo maps, causing double-lighting when dropped into studio HDRI scenes.",
+        "Dense, non-manifold decimated triangles fail subdivision smoothing, rigging skin-weights, and close-up displacement rendering.",
+        "UV packing waste and multi-part separation (keeping doors, wheels, or straps as distinct sub-objects) remain incomplete in single-shot generation."
+      ],
+      "role_playbook": {
+        "artist": "Deploy generative 3D for background set dressing, foliage/rock scatter, and rapid shape exploration; run auto-quad retopology and delighting filters before lookdev.",
+        "supervisor": "Enforce strict Asset Tiering: Tier-3 distant/midground props may use vetted AI meshes; Tier-1 hero assets must pass full studio quad topology and UDIM standards.",
+        "tech_head": "Automate asset QC gates at publish time checking manifold geometry, texel density, linear PBR albedo ranges (no baked shadows), and clean USD component hierarchies."
+      },
+      "sources": [
+        {"name": "Blender Foundation", "url": "https://www.blender.org/"},
+        {"name": "MaterialX (ASWF)", "url": "https://materialx.org/"}
+      ],
+      "match": ["text-to-3d", "image-to-3d", "hunyuan3d", "trellis", "meshy", "tripo", "rodin", "mesh", "retopology", "uv", "pbr", "material", "3d generation"]
+    },
+    {
+      "id": "studio-tech-leadership",
+      "title": "Technical Leadership Playbook: Local GPU Inference, OpenUSD, C2PA & IP Governance",
+      "tag": "Technical Heads · Architecture & Governance",
+      "discipline": "pipeline_dcc",
+      "maturity": "Production Standard",
+      "facts": [
+        "Studios increasingly run hybrid workstation/farm topologies: 24–48GB VRAM artist GPUs handle interactive Nuke CopyCat / Blender / ComfyUI work, while shared L40S / H100 / Blackwell nodes execute batch inference alongside CPU/GPU render queues.",
+        "OpenUSD + MaterialX + Hydra form the universal backbone linking Houdini Solaris, Maya, Blender, Unreal Engine, and emerging neural scene types (3DGS, neural volumes).",
+        "Major motion picture studios, broadcasters, and streaming platforms now require strict contractual disclosure of any generative AI usage, model training provenance, and E&O copyright clearance.",
+        "C2PA (Content Credentials) cryptographic provenance metadata is emerging as the technical compliance layer tracking live-plate capture, CG rendering, and AI augmentation."
+      ],
+      "bottlenecks": [
+        "Conflicting PyTorch, CUDA, and Python ABI versions across Nuke, Houdini, Maya, and ComfyUI create severe workstation packaging headaches without containerized or isolated Rez/uv environments.",
+        "Public cloud SaaS generative endpoints violate MPAA/TPN pre-release content security policies for unreleased theatrical plates and character designs.",
+        "Render-farm schedulers (Deadline, OpenCue, Tractor) often lack VRAM-aware bin-packing for mixed ray-tracing + diffusion workloads."
+      ],
+      "role_playbook": {
+        "artist": "Never upload unreleased studio plates, character concepts, or client scripts to unapproved public web generators; always use IT-sanctioned studio wrappers.",
+        "supervisor": "Maintain clear shot-level AI disclosure logs inside ShotGrid/Flow/Kitsu ('AI tool used', 'purpose: roto/previs/concept', 'training lineage') from day one of bidding.",
+        "tech_head": "Package AI tools as versioned Rez/containerized microservices behind studio auth, enforce TPN-compliant local open weights, and add VRAM-aware queues + OpenUSD validation."
+      },
+      "sources": [
+        {"name": "Trusted Partner Network (TPN)", "url": "https://www.ttpn.org/"},
+        {"name": "OpenCue / ASWF", "url": "https://www.opencue.io/"}
+      ],
+      "match": ["openusd", "usd", "omniverse", "pipeline", "shotgrid", "kitsu", "render farm", "c2pa", "vram", "tensorrt", "nim", "studio", "copyright", "policy"]
+    }
+  ]
+}

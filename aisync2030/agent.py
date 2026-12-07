@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""AiSync2030 orchestrator: collect -> context -> analysis -> report -> memory."""
+"""BOT RADAR orchestrator: dual Global Tech + 3D, VFX & Tech intelligence pipelines."""
 from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from . import analyst, config as C, context, report
-from .collectors import collect_all
+from .collectors import collect_all, collect_vfx_all
 from .model import Item, utcnow
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -71,11 +72,13 @@ def run(hours: int = C.DEFAULT_HOURS, report_date: str | None = None,
     def say(msg: str):
         log.append(msg)
         if verbose:
-            print(f"[AiSync2030] {msg}", flush=True)
+            print(f"[BOT RADAR] {msg}", flush=True)
 
     say(f"Start · report date {local_day} · v{C.AGENT_VERSION}")
 
-    # 1. Collection
+    vfx_hours = max(hours, C.VFX_DEFAULT_HOURS)
+
+    # 1. Dual Collection (concurrently in online mode)
     if offline_from:
         raw_items = _from_raw(offline_from)
         meta = {
@@ -83,34 +86,52 @@ def run(hours: int = C.DEFAULT_HOURS, report_date: str | None = None,
             "raw_total": len(raw_items), "by_channel": {"offline": len(raw_items)},
             "report_date": local_day, "log": [],
         }
-        say(f"Offline mode: loaded {len(raw_items)} items from {offline_from}")
+        vfx_sibling = os.path.join(os.path.dirname(os.path.abspath(offline_from)), "vfx_raw_items.json")
+        if os.path.isfile(vfx_sibling):
+            vfx_raw_items = _from_raw(vfx_sibling)
+            vfx_channel = {"offline": len(vfx_raw_items)}
+            say(f"Offline mode: loaded {len(raw_items)} global items + {len(vfx_raw_items)} VFX items")
+        else:
+            vfx_raw_items = context.extract_vfx_crossovers(raw_items)
+            vfx_channel = {"crossover": len(vfx_raw_items)}
+            say(f"Offline mode: loaded {len(raw_items)} global items (derived {len(vfx_raw_items)} VFX crossovers)")
+        vfx_meta = {
+            "window_start": "", "window_end": meta["window_end"], "hours": vfx_hours,
+            "raw_total": len(vfx_raw_items), "by_channel": vfx_channel,
+            "report_date": local_day, "log": [],
+        }
     else:
-        raw_items, meta = collect_all(hours=hours, log=log)
+        g_log: list[str] = []
+        v_log: list[str] = []
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_global = pool.submit(collect_all, hours, g_log)
+            f_vfx = pool.submit(collect_vfx_all, vfx_hours, v_log)
+            raw_items, meta = f_global.result()
+            vfx_raw_items, vfx_meta = f_vfx.result()
+        log.extend(g_log)
+        log.extend(v_log)
         meta["report_date"] = local_day
-        say(f"Collection complete: {len(raw_items)} raw signals")
+        vfx_meta["report_date"] = local_day
+        say(f"Collection complete: {len(raw_items)} Global signals + {len(vfx_raw_items)} 3D/VFX signals")
 
-    # 2. Relevance gate (drop unrelated press releases from fuzzy Google News matching)
+    # 2. Global Tech Pipeline (untouched intelligence logic)
     filtered, dropped = context.filter_relevant(raw_items)
-    say(f"Relevance gate: dropped {dropped} irrelevant signals, kept {len(filtered)}")
+    say(f"Global relevance gate: dropped {dropped} irrelevant signals, kept {len(filtered)}")
 
-    # 3. Dedupe
     items = context.dedupe(filtered)
-    say(f"Fingerprint dedupe: {len(filtered)} -> {len(items)} unique events")
+    say(f"Global dedupe: {len(filtered)} -> {len(items)} unique events")
 
-    # 4. Historical memory (must run before enrich, novelty feeds the score)
     history = context.load_history(history_path)
     memory = context.apply_memory(items, history, local_day)
-    say(f"Memory match: {memory['past_entries']} historical entries, "
-        f"{sum(1 for i in items if not i.is_new)} continuing stories identified")
+    say(f"Global memory: {memory['past_entries']} past entries, "
+        f"{sum(1 for i in items if not i.is_new)} continuing stories")
 
-    # 5. Enrichment, clustering, second scoring pass
     items = context.enrich(items, meta, memory)
     by_id = context.attach_clusters(items)
     items = context.rescore_after_cluster(items, by_id)
     trends = context.build_trends(items, memory, meta)
-    say(f"Story clustering: {len(by_id)} clusters · peak importance {trends['max_score']}")
+    say(f"Global clustering: {len(by_id)} clusters · peak importance {trends['max_score']}")
 
-    # 6. Editorial deep-research briefs (optional injection)
     ed_path, carried_from = _resolve_editorial(state_dir, local_day, editorial_path)
     editorial = analyst.load_editorial(ed_path)
     if editorial.get("deep_dives"):
@@ -121,34 +142,65 @@ def run(hours: int = C.DEFAULT_HOURS, report_date: str | None = None,
                 f"{local_day} yet. Context and figures refer to {carried_from}.] "
                 + editorial.get("brief", "")
             )
-            say(f"Editorial briefs carried over from {carried_from}: "
-                f"{len(editorial['deep_dives'])}")
+            say(f"Editorial briefs carried over from {carried_from}: {len(editorial['deep_dives'])}")
         else:
             say(f"Editorial briefs loaded: {len(editorial['deep_dives'])}")
 
-    # 7. Build analysis
     a = analyst.build_analysis(items, by_id, trends, meta, memory, editorial)
+
+    # 3. 3D, VFX & Tech Pipeline (separate memory + studio intelligence)
+    crossovers = context.extract_vfx_crossovers(filtered)
+    vfx_combined = list(vfx_raw_items) + crossovers
+    vfx_filtered, vfx_dropped = context.filter_vfx_relevant(vfx_combined)
+    say(f"3D/VFX relevance gate: +{len(crossovers)} crossovers, dropped {vfx_dropped} noise, kept {len(vfx_filtered)}")
+
+    vfx_items = context.dedupe(vfx_filtered)
+    say(f"3D/VFX dedupe: {len(vfx_filtered)} -> {len(vfx_items)} unique updates")
+
+    vfx_history_view = {"days": history.get("vfx_days", {})}
+    vfx_memory = context.apply_memory(vfx_items, vfx_history_view, local_day)
+    vfx_items = context.enrich_vfx(vfx_items, vfx_meta, vfx_memory)
+    vfx_by_id = context.attach_vfx_clusters(vfx_items)
+    vfx_items = context.rescore_after_cluster(vfx_items, vfx_by_id)
+    vfx_trends = context.build_vfx_trends(vfx_items, vfx_memory, vfx_meta)
+    say(f"3D/VFX clustering: {len(vfx_by_id)} clusters · peak score {vfx_trends['max_score']}")
+
+    vfx_dossiers = analyst.load_editorial(os.path.join(state_dir, "vfx_briefs.json"))
+    vfx_analysis = analyst.build_vfx_analysis(vfx_items, vfx_by_id, vfx_trends, vfx_meta, vfx_memory, vfx_dossiers)
+
     meta["log"] = list(log)
     a["meta"]["log"] = list(log)
+    vfx_meta["log"] = [line for line in log if "[VFX" in line or "3D/VFX" in line]
+    a["vfx"] = vfx_analysis
 
-    # 8. Output
+    # 4. Output
     outdir = os.path.join(report_dir, local_day)
     paths = report.write_outputs(a, outdir)
     say(f"Report written: {paths['markdown']}")
     say(f"Dashboard written: {paths['html']}")
 
-    # 9. Persist memory
+    # 5. Persist separate 30-day rolling memory for Global Tech and 3D, VFX & Tech
     history.setdefault("days", {})[local_day] = context.snapshot(items)
+    history.setdefault("vfx_days", {})[local_day] = context.snapshot(vfx_items)
     history["updated_at"] = utcnow().isoformat()
-    for k in sorted(history["days"].keys())[:-30]:   # keep the last 30 days
+    for k in sorted(history["days"].keys())[:-30]:
         history["days"].pop(k, None)
+    for k in sorted(history["vfx_days"].keys())[:-30]:
+        history["vfx_days"].pop(k, None)
     context.save_history(history_path, history)
-    say(f"Memory updated: {history_path} ({len(history['days'])} days)")
+    say(f"Memory updated: {history_path} ({len(history['days'])} global days, {len(history['vfx_days'])} vfx days)")
 
-    # 10. Run log
+    # 6. Run log
     os.makedirs(os.path.join(base, "logs"), exist_ok=True)
     with open(os.path.join(base, "logs", f"run_{local_day}.log"), "w", encoding="utf-8") as f:
         f.write("\n".join(log) + "\n")
 
-    return {"paths": paths, "stats": a["stats"], "top": [s["headline"] for s in a["top_stories"][:5]],
-            "report_date": local_day, "log": log}
+    return {
+        "paths": paths,
+        "stats": a["stats"],
+        "vfx_stats": vfx_analysis["stats"],
+        "top": [s["headline"] for s in a["top_stories"][:5]],
+        "vfx_top": [s["headline"] for s in vfx_analysis["top_stories"][:5]],
+        "report_date": local_day,
+        "log": log,
+    }

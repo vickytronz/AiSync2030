@@ -117,6 +117,9 @@ class Item:
     confidence: str = "Medium"
     watch: bool = False
     risk: bool = False
+    stream: str = "global"
+    pipeline_stage: str = ""
+    maturity: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

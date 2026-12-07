@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aisync2030"
-version = "1.1.0"
-description = "Realtime AI & tech intelligence agent with contextual clustering and a self-updating daily dashboard"
+version = "1.2.0"
+description = "BOT RADAR — Realtime Global Tech & 3D, VFX & Tech AI intelligence dashboard with visual infographics"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
-authors = [{ name = "AiSync2030 contributors" }]
-keywords = ["ai", "news", "intelligence", "rss", "digest", "report", "dashboard"]
+authors = [{ name = "BOT RADAR contributors" }]
+keywords = ["ai", "vfx", "3d", "animation", "compositing", "news", "intelligence", "dashboard"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -34,6 +34,7 @@ Issues = "https://github.com/vickytronz/AiSync2030/issues"
 
 [project.scripts]
 aisync2030 = "aisync2030.__main__:main"
+botradar = "aisync2030.__main__:main"
 
 [tool.setuptools]
 packages = ["aisync2030"]

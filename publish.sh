@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command publish: AiSync2030 -> github.com/vickytronz/AiSync2030
+# One-command publish: BOT RADAR -> github.com/vickytronz/AiSync2030
 #
 # Before running this, sign in once:   gh auth login
 # Then:                                ./publish.sh
@@ -8,8 +8,8 @@
 set -euo pipefail
 
 REPO="vickytronz/AiSync2030"
-DESCRIPTION="A self-updating daily AI & tech intelligence briefing. Collects hundreds of sources, merges duplicate coverage into storylines, and explains why each story matters. Zero dependencies, Python 3.9+."
-TOPICS="ai news rss digest intelligence python dashboard automation"
+DESCRIPTION="BOT RADAR — Self-updating Global Tech + 3D, VFX & Tech AI intelligence radar with visual infographics, pipeline adoption maps, and zero dependencies."
+TOPICS="ai vfx 3d animation compositing news rss intelligence python dashboard"
 
 # --- 1. Check the GitHub CLI is installed ----------------------------------
 if ! command -v gh >/dev/null 2>&1; then
