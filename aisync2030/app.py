@@ -10,16 +10,18 @@ The service binds 0.0.0.0 and honours the PORT environment variable.
 """
 from __future__ import annotations
 
+import html as _html
 import json
 import os
+import shutil
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 from . import config as C
-from .agent import REPORT_DIR, run
+from .agent import BASE_DIR, REPORT_DIR, run
 
 MIN_OPEN_GAP = 60          # opening the app triggers a refresh at most once per minute
 AUTO_INTERVAL = 30 * 60    # background refresh interval while the app stays open
@@ -241,6 +243,157 @@ def inject(html: str) -> str:
     if idx == -1:
         return html + _LIVE_HTML
     return html[:idx] + _LIVE_HTML + html[idx:]
+
+
+_STATIC_LIVE_HTML = """
+<div id="botradar-live" role="status" aria-live="polite">
+  <span class="br-dot"></span>
+  <span id="br-live-text">Updated __DATE__</span>
+  <button type="button" id="br-refresh">Check now</button>
+</div>
+<style>
+#botradar-live{position:fixed;bottom:16px;right:18px;z-index:99999;display:flex;align-items:center;gap:8px;
+background:rgba(15,21,34,.95);border:1px solid #2a3750;border-radius:30px;padding:5px 7px 5px 12px;
+font:12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#dbe4ff;
+box-shadow:0 8px 26px #0008;backdrop-filter:blur(8px);max-width:min(92vw,460px)}
+#botradar-live.docked{position:static;box-shadow:none;backdrop-filter:none;background:#111827;padding:4px 6px 4px 11px}
+#botradar-live .br-dot{width:8px;height:8px;border-radius:50%;background:#34d399;flex:0 0 auto;
+animation:br-pulse 2s infinite}
+#botradar-live.busy .br-dot{background:#f59e0b;animation-duration:.8s}
+#botradar-live.new{border-color:#2dd4bf;cursor:pointer}
+@keyframes br-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+#botradar-live button{background:#152c36;border:1px solid #275866;color:#99f6e4;
+border-radius:20px;padding:4px 10px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+#botradar-live button:hover{background:#1c3d4a}
+@media(max-width:720px){#botradar-live.docked{width:100%;justify-content:space-between}}
+</style>
+<script>
+(function(){
+  var bar=document.getElementById('botradar-live'),
+      txt=document.getElementById('br-live-text'),
+      btn=document.getElementById('br-refresh');
+  if(!bar||!txt||!btn)return;
+  var anchor=document.getElementById('radar-live-anchor');
+  if(anchor){
+    anchor.innerHTML='';
+    bar.classList.add('docked');
+    anchor.appendChild(bar);
+  }
+  var initialUpdated=__UPDATED_JSON__,
+      initialDate=__DATE_JSON__,
+      resetTimer=null;
+  function fmt(iso){
+    if(!iso)return initialDate||'recently';
+    try{return new Date(iso).toLocaleString(undefined,
+      {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+    catch(e){return String(iso).slice(0,16);}
+  }
+  function setCls(st){
+    var docked=bar.classList.contains('docked')?'docked':'';
+    bar.className=(docked?docked+' ':'')+(st||'');
+  }
+  function paintDefault(iso, rdate){
+    setCls('');
+    txt.textContent='Updated '+fmt(iso)+' · '+(rdate||initialDate);
+  }
+  function check(manual){
+    if(manual){setCls('busy');txt.textContent='Checking for updates...';}
+    fetch('./status.json?t='+Date.now(),{cache:'no-store'})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+      .then(function(s){
+        if(s&&s.updated_at&&s.updated_at!==initialUpdated){
+          if(manual){location.reload();return;}
+          setCls('new');
+          txt.innerHTML='<b>New update ready</b> - click to load';
+          bar.style.cursor='pointer';
+          bar.onclick=function(){location.reload();};
+          return;
+        }
+        if(manual){
+          setCls('');
+          txt.textContent='Up to date · '+fmt(s&&s.updated_at?s.updated_at:initialUpdated);
+          clearTimeout(resetTimer);
+          resetTimer=setTimeout(function(){paintDefault(initialUpdated,initialDate);},2200);
+        } else {
+          paintDefault(s&&s.updated_at?s.updated_at:initialUpdated, s&&s.report_date?s.report_date:initialDate);
+        }
+      })
+      .catch(function(){paintDefault(initialUpdated,initialDate);});
+  }
+  paintDefault(initialUpdated,initialDate);
+  check(false);
+  setInterval(function(){check(false);},300000);
+  btn.addEventListener('click',function(e){e.stopPropagation();check(true);});
+})();
+</script>
+"""
+
+
+def inject_static_live(html_text: str, updated_iso: str, report_date: str) -> str:
+    """Dock a static status.json-polling live indicator into the exported HTML app."""
+    block = (
+        _STATIC_LIVE_HTML
+        .replace("__DATE__", _html.escape(report_date or ""))
+        .replace("__UPDATED_JSON__", json.dumps(updated_iso))
+        .replace("__DATE_JSON__", json.dumps(report_date))
+    )
+    idx = html_text.rfind("</body>")
+    if idx == -1:
+        return html_text + block
+    return html_text[:idx] + block + html_text[idx:]
+
+
+def build_site(out_dir: str = "_site", hours: int = C.DEFAULT_HOURS,
+               offline_from: str | None = None) -> dict:
+    """Run the dual intelligence pipeline and assemble a static auto-updating GitHub Pages site."""
+    res = run(hours=hours, offline_from=offline_from, verbose=True)
+    os.makedirs(out_dir, exist_ok=True)
+    updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    report_date = res["report_date"]
+
+    with open(res["paths"]["html"], "r", encoding="utf-8") as f:
+        index_html = inject_static_live(f.read(), updated_at, report_date)
+    index_path = os.path.join(out_dir, "index.html")
+    with open(index_path, "w", encoding="utf-8") as f:
+        f.write(index_html)
+
+    vs = res.get("vfx_stats") or {}
+    status_payload = {
+        "agent_name": C.AGENT_NAME,
+        "agent_version": C.AGENT_VERSION,
+        "report_date": report_date,
+        "updated_at": updated_at,
+        "refresh_cadence": "Auto-updates every 2 hours via GitHub Actions",
+        "stats": {k: res["stats"].get(k) for k in ("raw", "unique", "clusters", "sources", "new", "tracked")},
+        "vfx_stats": {k: vs.get(k) for k in ("raw", "unique", "clusters", "sources", "papers", "production_ready_pct")},
+    }
+    status_path = os.path.join(out_dir, "status.json")
+    with open(status_path, "w", encoding="utf-8") as f:
+        json.dump(status_payload, f, ensure_ascii=False, indent=2)
+
+    shutil.copy2(res["paths"]["markdown"], os.path.join(out_dir, "daily.md"))
+    shutil.copy2(res["paths"]["analysis"], os.path.join(out_dir, "analysis.json"))
+
+    docs_dir = os.path.join(BASE_DIR, "docs")
+    for src_name, dst_name in (("index.html", "about.html"),
+                               ("screenshot.png", "screenshot.png"),
+                               ("TECHNICAL.md", "TECHNICAL.md")):
+        src = os.path.join(docs_dir, src_name)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(out_dir, dst_name))
+
+    with open(os.path.join(out_dir, ".nojekyll"), "w", encoding="utf-8") as f:
+        f.write("")
+
+    return {
+        "out_dir": os.path.abspath(out_dir),
+        "index": index_path,
+        "status": status_path,
+        "report_date": report_date,
+        "updated_at": updated_at,
+        "stats": status_payload["stats"],
+        "vfx_stats": status_payload["vfx_stats"],
+    }
 
 
 # --------------------------------------------------------------- HTTP layer

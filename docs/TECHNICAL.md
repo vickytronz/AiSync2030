@@ -9,8 +9,8 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-[**Open the live app**](https://ad66a5036d37fb469.apps.workbuddy.host/?sharecode=NLIU37QCOR) ·
-[**Product page**](index.html) ·
+[**Open the live app**](https://vickytronz.github.io/AiSync2030/) ·
+[**Product page**](https://vickytronz.github.io/AiSync2030/about.html) ·
 [**Report a problem**](https://github.com/vickytronz/AiSync2030/issues)
 
 </div>

@@ -44,12 +44,25 @@ def main(argv=None):
     s.add_argument("--hours", type=int, default=C.DEFAULT_HOURS,
                    help="global collection window in hours (default 30)")
 
+    b = sub.add_parser("build-site", help="build static live-updating web app bundle for GitHub Pages")
+    b.add_argument("--out", default="_site", help="output directory (default: _site)")
+    b.add_argument("--hours", type=int, default=C.DEFAULT_HOURS,
+                   help="global collection window in hours (default 30)")
+    b.add_argument("--offline-from", help="optional path to raw_items.json for offline build")
+
     args = p.parse_args(argv)
     cmd = args.cmd or "run"
 
     if cmd == "serve":
         from .app import serve
         return serve(port=args.port or None, hours=args.hours)
+
+    if cmd == "build-site":
+        from .app import build_site
+        res = build_site(out_dir=args.out, hours=args.hours, offline_from=args.offline_from)
+        print(f"[BOT RADAR] Static live site built at {res['out_dir']} "
+              f"(date={res['report_date']}, updated={res['updated_at']})")
+        return 0
 
     if cmd == "sources":
         print(f"{C.AGENT_NAME} v{C.AGENT_VERSION} · Source registry\n")

@@ -15,6 +15,7 @@ htmlcov/
 
 # ---- Generated output (rebuilt on every run, large) -----------------------
 reports/
+_site/
 logs/
 *.log
 state/history.json

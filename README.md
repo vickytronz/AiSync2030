@@ -9,9 +9,9 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-[**Open the live app**](https://ad66a5036d37fb469.apps.workbuddy.host/?sharecode=NLIU37QCOR) ·
+[**Open the live app**](https://vickytronz.github.io/AiSync2030/) ·
 [**Full documentation**](docs/TECHNICAL.md) ·
-[**Product page**](docs/index.html)
+[**Product page**](https://vickytronz.github.io/AiSync2030/about.html)
 
 </div>
 
@@ -112,7 +112,7 @@ run_daily.sh           ← daily scheduled run
 
 ## Automate it
 
-`.github/workflows/daily.yml` builds a fresh BOT RADAR briefing at **06:00 UTC every day** and attaches it as a downloadable artifact. No secrets required. You can also use cron locally — see `deploy/crontab.example`.
+`.github/workflows/daily.yml` rebuilds and deploys the live app at **https://vickytronz.github.io/AiSync2030/** every **2 hours** (with rolling 30-day memory cached across runs) and attaches an archival report bundle as an artifact. No secrets required. You can also run `./start_app.sh` locally or schedule cron via `deploy/crontab.example`.
 
 ---
 
